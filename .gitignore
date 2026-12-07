@@ -3,12 +3,7 @@
 __pycache__/
 *.pyc
 
-# data
-data/staging/*.json
-!data/staging/.gitkeep
-
 # airflow
-logs/
 config/airflow.cfg
 airflow-webserver.pid
 
