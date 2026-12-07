@@ -1,0 +1,222 @@
+# =============================================================================
+# tvOneNews actor-mapping pipeline
+#
+#   airflow-*  : orchestration (LocalExecutor - one scheduler runs the tasks,
+#                which keeps the whole stack inside ~2.5 GB of RAM)
+#   bronze     : raw append-only landing zone          (host port 5001)
+#   silver     : cleaned + entity tagged articles      (host port 5002)
+#   gold       : star schema the dashboard queries     (host port 5003)
+#
+# Airflow UI:  http://localhost:8085   (airflow / airflow)
+# =============================================================================
+---
+x-airflow-common:
+  &airflow-common
+  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.3.2}
+  env_file:
+    - ${ENV_FILE_PATH:-.env}
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-airflow_jwt_secret}
+    AIRFLOW__API_AUTH__JWT_ISSUER: ${AIRFLOW__API_AUTH__JWT_ISSUER:-airflow}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    # The containers run as AIRFLOW_UID (1000), which has no /etc/passwd entry,
+    # so Python's getpass cannot resolve a username and Airflow refuses to start.
+    USER: airflow
+    LOGNAME: airflow
+    HOME: /home/airflow
+    PATH: '/home/airflow/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+    # our modules live in include/, the DAGs in dags/
+    PYTHONPATH: '/opt/airflow/include:/opt/airflow/dags'
+    # warehouse credentials: service names resolve inside this network
+    BRONZE_HOST: bronze
+    SILVER_HOST: silver
+    GOLD_HOST: gold
+    RUN_MODE: docker
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./include:/opt/airflow/include
+    - ./sql:/opt/airflow/sql
+    - ./data:/opt/airflow/data
+    - ./logs:/opt/airflow/logs
+    - ./config:/opt/airflow/config
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  # --- Airflow metadata database -------------------------------------------
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  # --- warehouse tiers ------------------------------------------------------
+  # Kept as three separate databases rather than three schemas: the layers have
+  # different lifecycles (bronze is immutable, gold is rebuilt every run) and
+  # separating them makes an accidental cross-layer join impossible.
+  bronze:
+    image: postgres:17-alpine
+    container_name: tvone-bronze
+    environment:
+      POSTGRES_USER: l1
+      POSTGRES_PASSWORD: l1admin
+      POSTGRES_DB: bronze
+    ports:
+      - "5001:5432"
+    volumes:
+      - bronze-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "l1", "-d", "bronze"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  silver:
+    image: postgres:17-alpine
+    container_name: tvone-silver
+    environment:
+      POSTGRES_USER: l2
+      POSTGRES_PASSWORD: l2admin
+      POSTGRES_DB: silver
+    ports:
+      - "5002:5432"
+    volumes:
+      - silver-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "l2", "-d", "silver"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  gold:
+    image: postgres:17-alpine
+    container_name: tvone-gold
+    environment:
+      POSTGRES_USER: l3
+      POSTGRES_PASSWORD: l3admin
+      POSTGRES_DB: gold
+    ports:
+      - "5003:5432"
+    volumes:
+      - gold-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "l3", "-d", "gold"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  # --- Airflow --------------------------------------------------------------
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create \
+          --username "$${_AIRFLOW_WWW_USER_USERNAME:-airflow}" \
+          --firstname Air --lastname Flow \
+          --role Admin --email admin@example.com \
+          --password "$${_AIRFLOW_WWW_USER_PASSWORD:-airflow}" || true
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
+    depends_on:
+      <<: *airflow-common-depends-on
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8085:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # --- dashboard ------------------------------------------------------------
+  # Published on 127.0.0.1 only: the app has no authentication, and binding
+  # 0.0.0.0 would put it on whatever public IP a VPN hands out. Inside the
+  # container Streamlit still listens on 0.0.0.0 - that is what makes the
+  # published mapping work.
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    container_name: tvone-dashboard
+    environment:
+      GOLD_HOST: gold
+      GOLD_PORT: '5432'
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      gold:
+        condition: service_healthy
+    restart: always
+
+volumes:
+  postgres-db-volume:
+  bronze-volume:
+  silver-volume:
+  gold-volume:

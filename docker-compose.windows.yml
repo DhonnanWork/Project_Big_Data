@@ -1,0 +1,43 @@
+# =============================================================================
+# Override khusus Windows.
+#
+# Kenapa perlu: NTFS menolak karakter ':' di nama file, dan dua hal ini
+# menghasilkan nama ber-':':
+#
+#   crawler  -> data/staging/crawl_scheduled__2026-12-01T20:00:00+00:00.json
+#   airflow  -> logs/dag_id=.../run_id=scheduled__2026-12-01T20:00:00+00:00/
+#
+# Kalau folder itu di-bind mount dari drive Windows (C:, D:, drive eksternal),
+# penulisannya gagal dengan "Invalid argument". Solusinya: data/ dan logs/
+# dipindah ke volume Docker, yang secara fisik ada di filesystem Linux di dalam
+# VM Docker Desktop - bukan NTFS.
+#
+# Pakai:
+#   docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
+#
+# Di Linux/macOS file ini tidak dipakai, jadi tidak mengubah apa pun di sana.
+# =============================================================================
+services:
+  airflow-init:
+    volumes:
+      - airflow-data:/opt/airflow/data
+      - airflow-logs:/opt/airflow/logs
+
+  airflow-apiserver:
+    volumes:
+      - airflow-data:/opt/airflow/data
+      - airflow-logs:/opt/airflow/logs
+
+  airflow-scheduler:
+    volumes:
+      - airflow-data:/opt/airflow/data
+      - airflow-logs:/opt/airflow/logs
+
+  airflow-dag-processor:
+    volumes:
+      - airflow-data:/opt/airflow/data
+      - airflow-logs:/opt/airflow/logs
+
+volumes:
+  airflow-data:
+  airflow-logs:
