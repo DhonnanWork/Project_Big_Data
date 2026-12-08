@@ -1,7 +1,8 @@
 """Deck: alur data pipeline tvOneNews, lengkap dengan grafik dari warehouse.
 
 Berbeda dari build_deck.py (yang menggabungkan slide ke deck Canva), skrip ini
-membuat presentasi mandiri 12 halaman: alur 8 task, angka tiap tahap, sebaran
+membuat presentasi mandiri 13 halaman: alur 8 task, angka tiap tahap,
+dari baris ke identitas, sebaran kanal,
 kategori, volume harian, pemilihan k, topik, aktor, dan jaringan.
 
 Semua angka diambil langsung dari database saat skrip dijalankan, dan semua
@@ -19,6 +20,7 @@ Menghasilkan:
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import matplotlib
 
@@ -49,6 +51,11 @@ WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 LINE = RGBColor(0xE8, 0xE0, 0xE2)
 
 HEX_PINK, HEX_YELLOW, HEX_INK, HEX_MUTED = "#D81B60", "#F9A825", "#212121", "#6D6D6D"
+
+
+def num(n) -> str:
+    """1.270, bukan 1270."""
+    return f"{n:,}".replace(",", ".")
 
 FONT = "Arial"
 W, H = Inches(13.333), Inches(7.5)
@@ -83,6 +90,43 @@ def load_data() -> dict:
     data["artikel_gov"] = one(
         SILVER, "select count(*) from articles where is_government"
     )
+    # jalur "baris -> identitas" untuk slide 6
+    data["per_baris"] = one(
+        SILVER, "select count(*) from entities where entity_type = 'PER'"
+    )
+    data["per_unik"] = one(
+        SILVER, "select count(distinct entity_canonical) from entities "
+        "where entity_type = 'PER'"
+    )
+    data["per_ner_gov"] = one(
+        SILVER,
+        "select count(distinct e.entity_canonical) from entities e "
+        "join articles a on a.id = e.article_id "
+        "where a.is_government and e.entity_type = 'PER'",
+    )
+    data["pembicara_gov"] = one(
+        SILVER,
+        "select count(distinct q.speaker_name) from quotes q "
+        "join articles a on a.id = q.article_id "
+        "where a.is_government and q.speaker_name is not null",
+    )
+    data["aktor_per"] = one(
+        GOLD, "select count(*) from dim_actor where actor_type = 'PER'"
+    )
+    data["aktor_org"] = one(
+        GOLD, "select count(*) from dim_actor where actor_type = 'ORG'"
+    )
+    data["aktor_berkutip"] = one(
+        GOLD, "select count(*) from mart_actor_ranking where quote_count > 0"
+    )
+
+    # seksi di bawah kanal, diambil dari segmen kedua URL
+    seksi: dict[str, int] = {}
+    for (url,) in rows(BRONZE, "select url from articles_raw"):
+        parts = [x for x in urlsplit(url).path.split("/") if x]
+        if len(parts) > 1 and not parts[1][:1].isdigit():
+            seksi[parts[1]] = seksi.get(parts[1], 0) + 1
+    data["seksi"] = sorted(seksi.items(), key=lambda kv: kv[1], reverse=True)
     data["kutipan"] = one(SILVER, "select count(*) from quotes")
     data["aktor"] = one(GOLD, "select count(*) from dim_actor")
     data["kutipan_gold"] = one(GOLD, "select count(*) from fact_quote")
@@ -191,6 +235,7 @@ def fig_category(d: dict) -> Path:
 
     fig, ax = plt.subplots(figsize=(7.4, 4.2), dpi=200)
     bars = ax.barh(labels, values, color=HEX_PINK, height=0.6)
+    ax.set_xlabel("jumlah artikel", color=HEX_MUTED, fontsize=10)
     ax.bar_label(bars, padding=5, fontsize=11, color=HEX_INK)
     style_axes(ax)
     ax.grid(axis="y", visible=False)
@@ -432,7 +477,7 @@ def header(slide, kicker, title, subtitle=None):
              subtitle, size=14, color=MUTED)
 
 
-def footer(slide, page, total=12):
+def footer(slide, page, total=13):
     line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), H - Inches(0.62),
                                   Inches(11.85), Pt(0.75))
     line.fill.solid()
@@ -607,30 +652,99 @@ def slide_stages(deck, d: dict, page, path):
          f"2. Batang ungu hanya dari {d['artikel_gov']:,} artikel pemerintah; "
          "batang pink dan kuning dari seluruh "
          f"{d['artikel']:,} artikel.\n\n"
-         f"3. {d['entitas']:,} entitas jadi {d['aktor']} aktor: "
-         "lokasi dibuang, sisanya digabung jadi identitas unik lalu "
-         "ditambah nama pembicara dari kutipan."
+         f"3. {d['entitas']:,} di sini menghitung baris, bukan nama. "
+         "Jalur dari baris ke "
+         f"{d['aktor']} aktor dijelaskan di halaman berikutnya."
          .replace(",", "."),
          size=11, color=INK, spacing=1.3)
     footer(s, page)
 
 
+def slide_identity(deck, d: dict, page):
+    """Rantai 930 -> 405 -> 364 + 490 -> 724 + 76 = 800, satu langkah per kotak."""
+    s = blank(deck)
+    header(s, "dari baris ke identitas", "930 itu baris, bukan 930 orang",
+           "Satu nama yang muncul di tiga artikel dihitung tiga kali. "
+           "Setelah digabung, jumlah identitasnya jauh lebih sedikit.")
+
+    bw, bh, gap = Inches(2.62), Inches(1.92), Inches(0.46)
+    y = Inches(2.55)
+    xs = [Inches(0.78) + (bw + gap) * i for i in range(4)]
+
+    def node(x, top, value, label, note, color):
+        rect(s, x, top, bw, bh, color)
+        text(s, x, top + Inches(0.17), bw, Inches(0.66),
+             value, size=33, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
+        text(s, x, top + Inches(0.9), bw, Inches(0.32),
+             label, size=11.5, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
+        text(s, x + Inches(0.14), top + Inches(1.3), bw - Inches(0.28), Inches(0.5),
+             note, size=9, color=WHITE, align=PP_ALIGN.CENTER, spacing=1.1)
+
+    node(xs[0], y, num(d["per_baris"]), "baris entitas orang",
+         f"seluruh silver · {num(d['artikel'])} artikel", PINK)
+    node(xs[1], y, num(d["per_unik"]), "nama orang unik",
+         "nama yang sama digabung", PINK)
+
+    text(s, xs[2], y - Inches(0.33), bw, Inches(0.3),
+         f"gold · {num(d['artikel_gov'])} artikel pemerintah",
+         size=9, bold=True, color=YELLOW, align=PP_ALIGN.CENTER)
+    seg_h = Inches(0.87)
+    for i, (value, label) in enumerate(
+        [(d["per_ner_gov"], "dari NER"), (d["pembicara_gov"], "dari pola kutipan")]
+    ):
+        top = y + (seg_h + Inches(0.18)) * i
+        rect(s, xs[2], top, bw, seg_h, YELLOW)
+        text(s, xs[2], top + Inches(0.1), bw, Inches(0.38),
+             num(value), size=21, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
+        text(s, xs[2], top + Inches(0.5), bw, Inches(0.3),
+             label, size=9.5, color=WHITE, align=PP_ALIGN.CENTER)
+
+    node(xs[3], y, num(d["aktor"]), "aktor",
+         f"{num(d['aktor_per'])} orang + {num(d['aktor_org'])} lembaga", PURPLE)
+
+    mid = y + bh / 2
+    for x in (xs[0], xs[1], xs[2]):
+        connector(s, x + bw + Inches(0.05), mid,
+                  x + bw + gap - Inches(0.05), mid)
+
+    overlap = d["per_ner_gov"] + d["pembicara_gov"] - d["aktor_per"]
+    rect(s, Inches(0.78), Inches(5.05), Inches(11.77), Inches(1.14), PINK_PALE)
+    bullets(
+        s, Inches(1.05), Inches(5.22), Inches(11.3), Inches(0.9),
+        [
+            f"{num(d['per_baris'])} menghitung kemunculan (satu artikel × satu nama), "
+            f"{num(d['per_unik'])} menghitung identitas — karena itu menyusut.",
+            f"{num(d['per_ner_gov'])} + {num(d['pembicara_gov'])} − {num(overlap)} nama dobel "
+            f"= {num(d['aktor_per'])} orang. Panah kedua ganti cakupan: hanya artikel pemerintah.",
+            f"Tambah {num(d['aktor_org'])} lembaga = {num(d['aktor'])} aktor. "
+            f"{num(d['aktor_berkutip'])} pernah dikutip, sisanya hanya disebut namanya.",
+        ],
+        size=11, gap=6,
+    )
+    footer(s, page)
+
+
 def slide_category(deck, d: dict, page, path):
     s = blank(deck)
-    header(s, "sebaran", "Apa yang diberitakan",
-           "Kategori diambil dari metadata halaman, bukan ditebak.")
-    picture(s, path, Inches(0.7), Inches(2.15), height=Inches(4.5))
-    total = sum(n for _, n in d["kategori"])
-    top_cat, top_n = d["kategori"][0]
-    rect(s, Inches(8.5), Inches(2.4), Inches(4.2), Inches(2.6), YELLOW_PALE)
-    text(s, Inches(8.85), Inches(2.7), Inches(3.6), Inches(0.35),
-         "YANG TERLIHAT", size=10, bold=True, color=YELLOW)
-    text(s, Inches(8.85), Inches(3.15), Inches(3.6), Inches(1.6),
-         f"Kategori {top_cat} memuat {top_n} artikel "
-         f"({top_n / total:.0%} dari korpus).\n\n"
-         f"Total {total:,} artikel dari {len(d['kategori'])} kategori."
-         .replace(",", "."),
-         size=13, color=INK, spacing=1.25)
+    header(s, "kanal", "Dari kanal mana artikel diambil",
+           "Label kanal diambil dari metadata halaman (articleSection) atau segmen URL "
+           "situs \u2014 bukan hasil membaca isi.")
+    picture(s, path, Inches(0.55), Inches(2.1), height=Inches(3.95))
+
+    rect(s, Inches(8.55), Inches(2.15), Inches(4.25), Inches(3.3), YELLOW_PALE)
+    text(s, Inches(8.85), Inches(2.38), Inches(3.6), Inches(0.3),
+         "SEKSI DI BAWAH KANAL", size=10, bold=True, color=YELLOW)
+    for i, (name, n) in enumerate(d["seksi"][:6]):
+        top = Inches(2.8) + Inches(0.42) * i
+        text(s, Inches(8.85), top, Inches(2.9), Inches(0.3),
+             name, size=11.5, color=INK)
+        text(s, Inches(11.6), top, Inches(0.95), Inches(0.3),
+             num(n), size=11.5, bold=True, color=INK, align=PP_ALIGN.RIGHT)
+
+    text(s, Inches(0.75), Inches(6.5), Inches(11.9), Inches(0.5),
+         "\u201cBerita\u201d adalah kanal umum situs (nasional, internasional, opini), "
+         "bukan topik. Yang menjawab isi pemberitaan ada di bagian topik.",
+         size=10.5, color=MUTED, spacing=1.15)
     footer(s, page)
 
 
@@ -659,7 +773,7 @@ def slide_k(deck, d: dict, page, path):
     steps = [
         "k = 3..9, tiap k diulang 3 seed",
         "nilai NPMI coherence (makin tinggi makin baik)",
-        "skor pesimis = rata-rata \u2212 0,5 \u00d7 simpangan",
+        "skor pesimis = rata-rata \u2212 selisih antar seed",
         "tolak kandidat dengan satu topik > 40%",
     ]
     rect(s, Inches(9.2), Inches(2.15), Inches(3.5), Inches(3.9), PINK_PALE)
@@ -773,13 +887,14 @@ def build() -> Path:
     slide_flow(deck, d, 3)
     slide_layers(deck, d, 4)
     slide_stages(deck, d, 5, p_stages)
-    slide_category(deck, d, 6, p_cat)
-    slide_daily(deck, d, 7, p_daily)
-    slide_k(deck, d, 8, p_k)
-    slide_topics(deck, d, 9, p_topics)
-    slide_actors(deck, d, 10, p_actors)
-    slide_network(deck, d, 11, p_network)
-    slide_limits(deck, d, 12)
+    slide_identity(deck, d, 6)
+    slide_category(deck, d, 7, p_cat)
+    slide_daily(deck, d, 8, p_daily)
+    slide_k(deck, d, 9, p_k)
+    slide_topics(deck, d, 10, p_topics)
+    slide_actors(deck, d, 11, p_actors)
+    slide_network(deck, d, 12, p_network)
+    slide_limits(deck, d, 13)
 
     out = HERE / "alur_data.pptx"
     deck.save(out)
