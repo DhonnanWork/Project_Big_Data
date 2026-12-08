@@ -77,6 +77,12 @@ def load_data() -> dict:
     data["artikel"] = one(BRONZE, "select count(*) from articles_raw")
     data["artikel_bersih"] = one(SILVER, "select count(*) from articles")
     data["entitas"] = one(SILVER, "select count(*) from entities")
+    data["entitas_tipe"] = dict(
+        rows(SILVER, "select entity_type, count(*) from entities group by 1")
+    )
+    data["artikel_gov"] = one(
+        SILVER, "select count(*) from articles where is_government"
+    )
     data["kutipan"] = one(SILVER, "select count(*) from quotes")
     data["aktor"] = one(GOLD, "select count(*) from dim_actor")
     data["kutipan_gold"] = one(GOLD, "select count(*) from fact_quote")
@@ -130,25 +136,50 @@ def style_axes(ax):
 
 
 def fig_stages(d: dict) -> Path:
-    labels = ["Artikel mentah", "Artikel bersih", "Entitas (NER)", "Kutipan", "Aktor unik"]
-    values = [d["artikel"], d["artikel_bersih"], d["entitas"], d["kutipan"], d["aktor"]]
-    colors = [HEX_PINK, HEX_PINK, HEX_YELLOW, HEX_YELLOW, "#8E24AA"]
+    tipe = d["entitas_tipe"]
+    loc, org, per = tipe.get("LOC", 0), tipe.get("ORG", 0), tipe.get("PER", 0)
 
-    fig, ax = plt.subplots(figsize=(9, 4.4), dpi=200)
-    bars = ax.barh(labels[::-1], values[::-1], color=colors[::-1], height=0.62)
-    ax.bar_label(
-        bars,
-        labels=[f"{v:,}".replace(",", ".") for v in values[::-1]],
-        padding=6, fontsize=12, color=HEX_INK,
-    )
+    # satu batang per tabel, warna sesuai lapisan: pink bronze, kuning silver,
+    # ungu gold. Kutipan sengaja dipisah karena cakupannya beda.
+    bars_spec = [
+        ("Artikel mentah", [(d["artikel"], HEX_PINK)]),
+        ("Artikel bersih", [(d["artikel_bersih"], HEX_PINK)]),
+        ("Entitas \u2014 silver", [(loc, "#FBE0AE"), (org, "#F9A825"), (per, "#E08A00")]),
+        ("Kutipan \u2014 silver", [(d["kutipan"], "#F9A825")]),
+        ("Kutipan \u2014 gold", [(d["kutipan_gold"], "#8E24AA")]),
+        ("Aktor \u2014 gold", [(d["aktor"], "#8E24AA")]),
+    ]
+    n = len(bars_spec)
+    tops = [sum(v for v, _ in segs) for _, segs in bars_spec]
+    seg_names = ["lokasi", "organisasi", "orang"]
+
+    fig, ax = plt.subplots(figsize=(8.6, 4.5), dpi=200)
+    for i, (label, segs) in enumerate(bars_spec):
+        y = n - 1 - i
+        left = 0
+        for j, (value, color) in enumerate(segs):
+            ax.barh(y, value, left=left, color=color, height=0.62)
+            if len(segs) > 1 and value:
+                ax.text(left + value / 2, y,
+                        f"{seg_names[j]} {value:,}".replace(",", "."),
+                        ha="center", va="center", fontsize=8.5,
+                        color="#FFFFFF" if color == "#E08A00" else HEX_INK)
+            left += value
+        ax.text(left + tops[i] * 0.02, y, f"{left:,}".replace(",", "."),
+                va="center", ha="left", fontsize=11.5, color=HEX_INK)
+
+    ax.set_yticks(range(n))
+    ax.set_yticklabels([b[0] for b in bars_spec][::-1], fontsize=11, color=HEX_INK)
     style_axes(ax)
     ax.grid(axis="y", visible=False)
     ax.grid(axis="x", color="#F0EBEC")
     ax.set_xlabel("jumlah baris", color=HEX_MUTED, fontsize=10)
-    ax.set_xlim(0, max(values) * 1.18)
+    ax.set_xlim(0, max(tops) * 1.2)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{int(v):,}".replace(",", "."))
+
     fig.tight_layout()
     path = FIG / "stages.png"
-    fig.savefig(path, transparent=False, facecolor="white")
+    fig.savefig(path, facecolor="white")
     plt.close(fig)
     return path
 
@@ -565,16 +596,22 @@ def slide_stages(deck, d: dict, page, path):
     s = blank(deck)
     header(s, "volume data", "Satu artikel jadi puluhan baris turunan",
            "Angka diambil langsung dari warehouse saat deck ini dibuat.")
-    picture(s, path, Inches(0.6), Inches(1.95), width=Inches(8.1))
-    rect(s, Inches(9.0), Inches(2.2), Inches(3.7), Inches(3.5), PINK_PALE)
-    text(s, Inches(9.3), Inches(2.5), Inches(3.1), Inches(0.35),
+    picture(s, path, Inches(0.5), Inches(1.9), width=Inches(8.4))
+
+    rect(s, Inches(9.15), Inches(2.02), Inches(3.65), Inches(3.62), PINK_PALE)
+    text(s, Inches(9.45), Inches(2.25), Inches(3.1), Inches(0.35),
          "CARA MEMBACANYA", size=10, bold=True, color=PINK)
-    text(s, Inches(9.3), Inches(2.95), Inches(3.1), Inches(2.5),
-         f"1 artikel rata-rata menghasilkan\n"
-         f"{d['entitas'] / max(d['artikel'], 1):.1f} entitas dan "
-         f"{d['kutipan_gold'] / max(d['artikel'], 1):.2f} kutipan.\n\n"
-         "Yang bertambah bukan cuma baris, tapi hal yang bisa ditanyakan.",
-         size=13, color=INK, spacing=1.3)
+    text(s, Inches(9.45), Inches(2.68), Inches(3.05), Inches(3.6),
+         "1. Tiap batang menghitung baris di tabelnya sendiri, "
+         "bukan sisa artikel.\n\n"
+         f"2. Batang ungu hanya dari {d['artikel_gov']:,} artikel pemerintah; "
+         "batang pink dan kuning dari seluruh "
+         f"{d['artikel']:,} artikel.\n\n"
+         f"3. {d['entitas']:,} entitas jadi {d['aktor']} aktor: "
+         "lokasi dibuang, sisanya digabung jadi identitas unik lalu "
+         "ditambah nama pembicara dari kutipan."
+         .replace(",", "."),
+         size=11, color=INK, spacing=1.3)
     footer(s, page)
 
 
