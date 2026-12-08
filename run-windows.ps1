@@ -23,7 +23,11 @@ param(
     [switch]$Reset
 )
 
-$ErrorActionPreference = 'Stop'
+# Sengaja bukan 'Stop': di PowerShell 5.1, stderr dari perintah native (docker,
+# psql) berubah menjadi error yang mematikan. Itu bikin skrip berhenti hanya
+# karena psql menulis "relation ... does not exist" saat database masih kosong.
+# Kesalahan nyata tetap ditangani eksplisit lewat $LASTEXITCODE + throw di bawah.
+$ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
 
 $ComposeFiles = @('-f', 'docker-compose.yml', '-f', 'docker-compose.windows.yml')
