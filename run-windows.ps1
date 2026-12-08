@@ -136,8 +136,15 @@ try {
     # Jangan pakai --format dengan tanda kutip di dalam template: PowerShell 5.1
     # membuang kutip itu sebelum sampai ke docker, dan Go template lalu gagal
     # ("function com not defined"). Baca JSON-nya, parse di PowerShell.
+    # PowerShell 5.1 mengubah stderr dari perintah native menjadi error yang
+    # mematikan selama $ErrorActionPreference = 'Stop'. Container tvone-gold
+    # memang belum ada saat pertama kali jalan, jadi itu bukan kegagalan.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $info = (& docker inspect tvone-gold 2>$null | Out-String)
-    if ($LASTEXITCODE -eq 0 -and $info.Trim()) {
+    $inspectCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($inspectCode -eq 0 -and $info.Trim()) {
         try {
             $obj = @($info | ConvertFrom-Json)
             if ($obj.Count -gt 0 -and $obj[0].Config.Labels) {
