@@ -366,7 +366,7 @@ def crawl(
 
 def _dump(result: CrawlResult, records: list[dict]) -> CrawlResult:
     config.STAGING_DIR.mkdir(parents=True, exist_ok=True)
-    path = config.STAGING_DIR / f"crawl_{result.run_id}.json"
+    path = config.staging_path(result.run_id)
     payload = {
         "run_id": result.run_id,
         "source": config.BASE_URL,

@@ -283,9 +283,16 @@ run-windows.cmd            klik dua kali
 ExecutionPolicy bypass, supaya setting PowerShell di mesin itu tidak perlu
 diubah. Butuh Docker Desktop; backend WSL2 maupun Hyper-V sama-sama bisa.
 
-Satu hal yang berbeda di Windows: `docker-compose.windows.yml` memindahkan
-`data/` dan `logs/` dari bind mount ke **volume Docker**. Alasannya NTFS
-menolak karakter `:` di nama file, dan dua hal ini menghasilkannya:
+`docker compose up -d` polos **juga sudah aman di Windows**: nama file staging
+dan folder log dibersihkan di kode (`config.staging_path()`,
+`AIRFLOW__LOGGING__LOG_FILENAME_TEMPLATE`), jadi tidak ada lagi `:` yang
+ditolak NTFS. Langkah manual, tabel masalah-dan-solusi, dan cara mengisi
+database dari dump ada di **[WINDOWS.md](WINDOWS.md)**.
+
+`docker-compose.windows.yml` sekarang **opsional**. Isinya memindahkan `data/`
+dan `logs/` dari bind mount ke **volume Docker** agar lebih cepat di Windows
+(9p/drvfs lambat). Sebelum nama file dibersihkan, file ini wajib, karena NTFS
+menolak karakter `:` dan dua hal ini menghasilkannya:
 `crawl_scheduled__2026-12-01T20:00:00+00:00.json` (crawler) serta folder log
 `run_id=scheduled__.../` (Airflow). Volume Docker berada di filesystem Linux di
 dalam VM Docker Desktop, jadi aman. Konsekuensinya: di Windows, file staging

@@ -8,6 +8,7 @@ decide what counts as "government news".
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 # --------------------------------------------------------------------------
@@ -18,6 +19,20 @@ PROJECT_ROOT = Path(
 )
 DATA_DIR = PROJECT_ROOT / "data"
 STAGING_DIR = DATA_DIR / "staging"
+
+
+def safe_name(value: str) -> str:
+    """Buat nama yang diterima semua filesystem.
+
+    Run id Airflow berbentuk ``scheduled__2026-12-07T20:00:00+00:00``; NTFS
+    (Windows) menolak ':' di nama file, jadi file staging tidak bisa ditulis
+    kalau folder data/ di-bind mount dari drive Windows.
+    """
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", value)
+
+
+def staging_path(run_id: str) -> Path:
+    return STAGING_DIR / f"crawl_{safe_name(run_id)}.json"
 SQL_DIR = PROJECT_ROOT / "sql"
 
 # --------------------------------------------------------------------------

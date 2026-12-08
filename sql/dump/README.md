@@ -6,15 +6,26 @@ user.
 
 | File | Database | Container | Contents |
 |---|---|---|---|
-| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (1235), `crawl_run` (17) |
-| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (1235), `entities` (4619), `quotes` (2549) |
-| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 11 marts/dims/facts (actor ranking, network, topics, daily volume) |
+| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (1292), `crawl_run` (19) |
+| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (1292), `entities` (4790), `quotes` (2671) |
+| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 11 tabel (811 aktor, 1883 kutipan, ranking, network, topics, daily volume) |
 | `airflow_metadata.sql.gz` | `airflow` | `project-postgres-1` | Airflow metadata: DAG versions and run history |
 
 ## Restore
 
 Schemas are created by `sql/*_ddl.sql` on a fresh `docker compose up`, so the
 snapshots are drop-in replacements for "re-crawl and re-run the DAG":
+
+Cara paling pendek, karena `sql/` sudah di-mount read-only ke tiap container
+database di `/sql` (tidak perlu gzip di host, jalan sama di Linux dan Windows):
+
+```bash
+docker compose exec -T bronze sh -c 'gunzip -c /sql/dump/bronze.sql.gz | psql -U l1 -d bronze -q'
+docker compose exec -T silver sh -c 'gunzip -c /sql/dump/silver.sql.gz | psql -U l2 -d silver -q'
+docker compose exec -T gold   sh -c 'gunzip -c /sql/dump/gold.sql.gz | psql -U l3 -d gold -q'
+```
+
+Atau lewat host:
 
 ```bash
 gunzip -c sql/dump/bronze.sql.gz \

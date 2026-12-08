@@ -1,5 +1,10 @@
 # =============================================================================
-# Override khusus Windows.
+# Override khusus Windows (Sekarang OPSIONAL).
+#
+# Nama file staging dan folder log sudah dibersihkan di kode, jadi
+# `docker compose up -d` polos juga jalan di Windows. File ini tinggal
+# mempercepat: data/ dan logs/ dipindah dari bind mount Windows (9p/drvfs,
+# lambat) ke volume Docker.
 #
 # Kenapa perlu: NTFS menolak karakter ':' di nama file, dan dua hal ini
 # menghasilkan nama ber-':':

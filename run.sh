@@ -234,8 +234,16 @@ else
         docker compose exec -T silver pg_restore -U l2 -d silver --no-owner --clean --if-exists < ../database/silver.dump
         docker compose exec -T gold   pg_restore -U l3 -d gold   --no-owner --clean --if-exists < ../database/gold.dump
         ok "dump dipulihkan"
+    elif [[ -f sql/dump/bronze.sql.gz && -f sql/dump/silver.sql.gz && -f sql/dump/gold.sql.gz ]]; then
+        # Dump yang ada di repo (plain SQL + gzip). sql/ di-mount read-only ke
+        # container database di /sql, jadi dekompresi terjadi di dalam container.
+        echo "   bronze kosong -> memulihkan dump dari sql/dump (butuh ~30 detik)"
+        docker compose exec -T bronze sh -c 'gunzip -c /sql/dump/bronze.sql.gz | psql -U l1 -d bronze -q'
+        docker compose exec -T silver sh -c 'gunzip -c /sql/dump/silver.sql.gz | psql -U l2 -d silver -q'
+        docker compose exec -T gold   sh -c 'gunzip -c /sql/dump/gold.sql.gz | psql -U l3 -d gold -q'
+        ok "dump repo dipulihkan"
     else
-        bad "warehouse kosong dan folder ../database/*.dump tidak ada"
+        bad "warehouse kosong dan tidak ada dump (../database/*.dump atau sql/dump/*.sql.gz)"
         echo "   tanpa dump, jalankan crawl: bash run.sh --crawl (butuh internet ~3 menit)"
     fi
 fi

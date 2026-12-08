@@ -27,6 +27,11 @@ x-airflow-common:
     AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-airflow_jwt_secret}
     AIRFLOW__API_AUTH__JWT_ISSUER: ${AIRFLOW__API_AUTH__JWT_ISSUER:-airflow}
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    # NTFS (Windows) menolak ':' di nama folder, sedangkan run id Airflow
+    # berbentuk scheduled__2026-12-07T20:00:00+00:00. Tanpa baris ini, folder
+    # log gagal dibuat kalau logs/ di-bind mount dari drive Windows.
+    AIRFLOW__LOGGING__LOG_FILENAME_TEMPLATE: >-
+      dag_id={{ ti.dag_id }}/run_id={{ ti.run_id | replace(":", "-") | replace("+", "_") }}/task_id={{ ti.task_id }}/attempt={{ try_number|default(ti.try_number) }}.log
     # The containers run as AIRFLOW_UID (1000), which has no /etc/passwd entry,
     # so Python's getpass cannot resolve a username and Airflow refuses to start.
     USER: airflow
@@ -85,6 +90,7 @@ services:
       - "5001:5432"
     volumes:
       - bronze-volume:/var/lib/postgresql/data
+      - ./sql:/sql:ro   # dump repo, dipakai run.sh / run-windows.ps1 saat warehouse kosong
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "l1", "-d", "bronze"]
       interval: 10s
@@ -103,6 +109,7 @@ services:
       - "5002:5432"
     volumes:
       - silver-volume:/var/lib/postgresql/data
+      - ./sql:/sql:ro   # dump repo, dipakai run.sh / run-windows.ps1 saat warehouse kosong
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "l2", "-d", "silver"]
       interval: 10s
@@ -121,6 +128,7 @@ services:
       - "5003:5432"
     volumes:
       - gold-volume:/var/lib/postgresql/data
+      - ./sql:/sql:ro   # dump repo, dipakai run.sh / run-windows.ps1 saat warehouse kosong
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "l3", "-d", "gold"]
       interval: 10s

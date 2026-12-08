@@ -38,7 +38,7 @@ def current_run_id() -> str:
 
 
 def _staging_payload(run_id: str) -> dict:
-    path = config.STAGING_DIR / f"crawl_{run_id}.json"
+    path = config.staging_path(run_id)
     if not path.exists():
         raise FileNotFoundError(f"no staging file for run {run_id}: {path}")
     return json.loads(path.read_text(encoding="utf-8"))

@@ -273,8 +273,21 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw ('pg_restore ' + $svc + ' gagal') }
             }
             Ok 'dump dipulihkan'
+        } elseif ((Test-Path -LiteralPath 'sql/dump/bronze.sql.gz') -and
+                  (Test-Path -LiteralPath 'sql/dump/silver.sql.gz') -and
+                  (Test-Path -LiteralPath 'sql/dump/gold.sql.gz')) {
+            # Dump yang ada di repo (plain SQL + gzip). sql/ di-mount read-only ke
+            # container database di /sql, jadi dekompresi terjadi di dalam
+            # container: tidak perlu biner gzip di Windows, tidak perlu 'cmd <'.
+            Write-Host '   bronze kosong -> memulihkan dump dari sql/dump (~30 detik)'
+            foreach ($t in @(@('bronze', 'l1'), @('silver', 'l2'), @('gold', 'l3'))) {
+                $svc = $t[0]; $usr = $t[1]
+                $inner = 'gunzip -c /sql/dump/' + $svc + '.sql.gz | psql -U ' + $usr + ' -d ' + $svc + ' -q'
+                Invoke-Compose @('exec', '-T', $svc, 'sh', '-c', $inner)
+            }
+            Ok 'dump repo dipulihkan'
         } else {
-            Bad 'warehouse kosong dan folder ..\database\*.dump tidak ada'
+            Bad 'warehouse kosong dan tidak ada dump (../database/*.dump atau sql/dump/*.sql.gz)'
             Write-Host '   tanpa dump, jalankan: .\run-windows.ps1 -Crawl (butuh internet ~3 menit)'
         }
     }
