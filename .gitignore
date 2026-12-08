@@ -15,3 +15,8 @@ deck/preview/
 
 .dashboard.pid
 run-*.log
+
+# runtime artifacts (run id Airflow mengandung ':' -> NTFS menolak nama file)
+logs/
+data/staging/*
+!data/staging/.gitkeep
