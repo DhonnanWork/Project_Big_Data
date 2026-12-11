@@ -238,6 +238,42 @@ cukup untuk menunjukkan isu besar (hukum, ekonomi, tata kelola daerah), tidak
 cukup untuk taksonomi berita yang rapi. Dashboard dan deck menampilkan kata
 kunci tiap topik apa adanya supaya pembaca bisa menilai sendiri.
 
+### 5.5 Sentimen per artikel (di luar DAG)
+
+Nada tiap artikel dinilai dengan
+`w11wo/indonesian-roberta-base-sentiment-classifier` — RoBERTa 125 juta
+parameter, tiga kelas (positif, netral, negatif). Ini satu-satunya bagian
+proyek yang **tidak** dijalankan Airflow: bobotnya ~500 MB dan butuh PyTorch
+~2 GB, sementara image scheduler sengaja hanya berisi scikit-learn. Hasilnya
+juga tidak berubah setiap hari, jadi cukup dijalankan sekali dari laptop:
+
+```bash
+~/venv/bin/jupyter lab          # kernel python3 = ~/venv
+# buka notebooks/sentiment_per_article.ipynb, Run All
+```
+
+Cara menangani teks yang lebih panjang dari 512 token:
+
+1. **Judul diulang sekali** di depan isi. Di berita Indonesia judul memuat inti
+   peristiwanya; tanpa judul, sinyal nada bergantung pada lede yang isinya
+   sering hanya dateline.
+2. **Jendela 510 token dengan overlap 64.** Tanpa overlap, kalimat yang
+   terpotong tepat di batas jendela bisa kehilangan kata penentu seperti
+   `tidak` atau `gagal`.
+3. **Probabilitas dirata-rata antar jendela**, label = kelas tertinggi. Rata-rata
+   dipilih supaya satu paragraf bernada keras tidak mendominasi seluruh artikel.
+
+Yang disimpan bukan hanya label: `p_positive`, `p_neutral`, `p_negative`,
+`confidence`, `n_chunks`, dan nama model ada di `fact_article_sentiment`.
+Dengan begitu nada tiap artikel bisa diperiksa dan dihitung ulang tanpa
+menjalankan model lagi, dan penggantian model di masa depan bisa dibandingkan.
+
+Batasannya: model dilatih di **SmSA** — komentar media sosial dan ulasan
+produk, bukan berita. Register formal dibaca "netral" lebih sering, jadi angka
+netral yang tinggi sebagian adalah sifat model, bukan hanya sifat korpus. Karena
+tidak ada label emas, tidak ada angka akurasi; penggantinya adalah contoh
+artikel paling ekstrem di bagian 6 notebook yang bisa dibaca sendiri.
+
 ## 6. Visualisasi
 
 Dashboard Streamlit (`dashboard/app.py`) membaca **hanya dari gold**:
@@ -339,6 +375,14 @@ Menjalankan satu tahap saja:
 PYTHONPATH=include RUN_MODE=host python3 -m tasks silver
 ```
 
+Menjalankan analisis sentimen (butuh `~/venv`, bukan image Docker):
+
+```bash
+~/venv/bin/jupyter lab
+# notebooks/sentiment_per_article.ipynb -> Run All
+# hasilnya masuk gold.fact_article_sentiment (1.527 baris, ~80 detik di GPU)
+```
+
 Menghitung ulang topik saja, tanpa crawl:
 
 ```bash
@@ -404,6 +448,25 @@ sulit memisahkan isu yang bertumpuk dalam satu artikel. Tapi tidak ada lagi
 topik keranjang sampah: yang terbesar 18,7%, bukan 45% seperti sebelum ada
 batas keseimbangan.
 
+### Sentimen (11 Desember 2026)
+
+Setelah korpus bertambah ke **1.527 artikel** (30 April – 10 Desember),
+sentimen dihitung untuk seluruh isi silver, bukan hanya yang lolos filter
+pemerintahan:
+
+| Nada | Artikel | Porsi | Rata-rata confidence |
+|---|---|---|---|
+| netral | 995 | 65,2% | 0,871 |
+| positif | 339 | 22,2% | 0,836 |
+| negatif | 193 | 12,6% | 0,743 |
+
+Artikel yang flag pemerintahaannya menyala (`is_government`, skor kata kunci
+≥ 2 — 1.015 artikel) sedikit lebih netral daripada sisanya (68,5% vs 58,6%)
+dan lebih sedikit negatif (10,8% vs 16,2%). Selisihnya kecil. Yang bisa
+dikatakan hanya bahwa nada teksnya berbeda tipis, bukan bahwa pemberitaannya
+berpihak — flag itu sendiri hanya hitungan kata kunci lembaga, bukan penilaian
+editorial.
+
 **Idempotensi, dibuktikan oleh jadwalnya sendiri.** Run harian 03.00 WIB
 berjalan tanpa intervensi; lima run terakhir menambah 127, 74, 87, 32, dan 69
 artikel baru, sedangkan ratusan URL lain dilewati karena `url_hash` sudah ada
@@ -447,6 +510,8 @@ Project/
 │   ├── run_dashboard.sh         dashboard dari venv host (tanpa Docker)
 │   ├── run_transformer_ner.py   lapisan IndoBERT opsional
 │   └── probe_extract.py         cek kualitas ekstraksi tanpa database
+├── notebooks/
+│   └── sentiment_per_article.ipynb   sentimen per artikel (jalan di ~/venv)
 └── data/staging/             JSON mentah per run
 ```
 

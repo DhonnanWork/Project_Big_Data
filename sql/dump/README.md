@@ -6,10 +6,14 @@ user.
 
 | File | Database | Container | Contents |
 |---|---|---|---|
-| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (1292), `crawl_run` (19) |
-| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (1292), `entities` (4790), `quotes` (2671) |
-| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 11 tabel (811 aktor, 1883 kutipan, ranking, network, topics, daily volume) |
+| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (1527), `crawl_run` (22) |
+| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (1527), `entities` (5765), `quotes` (3181) |
+| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 12 tabel: 951 aktor, 2256 kutipan, 1527 sentimen artikel, ranking, network, topics, daily volume |
 | `airflow_metadata.sql.gz` | `airflow` | `project-postgres-1` | Airflow metadata: DAG versions and run history |
+
+`fact_article_sentiment` di gold diisi oleh `notebooks/sentiment_per_article.ipynb`
+(bukan DAG), tapi barisnya ikut tersimpan di sini supaya hasilnya tidak perlu
+dihitung ulang di mesin lain.
 
 ## Restore
 

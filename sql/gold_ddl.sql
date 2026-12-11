@@ -122,3 +122,25 @@ CREATE TABLE IF NOT EXISTS mart_topic_actor (
     article_count integer NOT NULL,
     PRIMARY KEY (topic_id, actor_id)
 );
+
+-- Sentimen per artikel. Tabel ini tidak diisi oleh DAG: modelnya butuh PyTorch
+-- dan bobot ~500 MB, sementara image scheduler sengaja hanya scikit-learn.
+-- Yang mengisi adalah notebooks/sentiment_per_article.ipynb di laptop.
+CREATE TABLE IF NOT EXISTS fact_article_sentiment (
+    article_url    text PRIMARY KEY,
+    article_title  text,
+    published_date date,
+    category       text,
+    is_government  boolean NOT NULL,
+    label          text NOT NULL,
+    p_positive     numeric(5, 4) NOT NULL,
+    p_neutral      numeric(5, 4) NOT NULL,
+    p_negative     numeric(5, 4) NOT NULL,
+    confidence     numeric(5, 4) NOT NULL,
+    n_chunks       smallint NOT NULL,
+    model          text NOT NULL,
+    scored_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_article_sentiment_label
+    ON fact_article_sentiment (label);
