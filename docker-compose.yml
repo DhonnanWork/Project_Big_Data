@@ -216,6 +216,11 @@ services:
     environment:
       GOLD_HOST: gold
       GOLD_PORT: '5432'
+    volumes:
+      # Kode dashboard dibaca dari repo, bukan hanya salinan di image: setelah
+      # `git pull` halaman baru langsung aktif tanpa build ulang. Image tetap
+      # perlu untuk dependensinya (streamlit, plotly, pyvis).
+      - ./dashboard:/app/dashboard:ro
     ports:
       - "127.0.0.1:8501:8501"
     depends_on:

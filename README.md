@@ -288,7 +288,11 @@ Dashboard Streamlit (`dashboard/app.py`) membaca **hanya dari gold**:
    mengikuti jumlah kutipan.
 5. **Topik pemberitaan (LDA)** — distribusi artikel per topik, kata kunci tiap
    topik, aktor yang muncul di topik terpilih, dan expander berisi sweep k.
-6. **Volume pemberitaan harian** — artikel vs artikel pemerintahan vs kutipan.
+6. **Nada pemberitaan (sentimen)** — porsi positif/netral/negatif, tren per
+   bulan, tabel per artikel (bisa difilter per nada, kanal, dan flag
+   pemerintahan), unduhan CSV, serta contoh paling ekstrem per nada. Datanya
+   dari `fact_article_sentiment`, yang diisi notebook di §5.5 — bukan DAG.
+7. **Volume pemberitaan harian** — artikel vs artikel pemerintahan vs kutipan.
 
 Dashboard berjalan sebagai service di `docker-compose.yml`, jadi
 `docker compose up -d` sudah cukup. Port-nya di-publish ke `127.0.0.1:8501`

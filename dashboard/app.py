@@ -393,6 +393,225 @@ def main() -> None:
                 )
 
     st.divider()
+
+    # --------------------------------------------------------------- sentimen
+    st.subheader("Nada pemberitaan (sentimen)")
+    st.caption(
+        "Tiap artikel dinilai positif / netral / negatif oleh RoBERTa bahasa "
+        "Indonesia (125 juta parameter). Berbeda dari bagian lain halaman ini, "
+        "angka sentimen **tidak** dihasilkan DAG: modelnya butuh PyTorch dan "
+        "~500 MB bobot, jadi dijalankan sekali dari "
+        "`notebooks/sentiment_per_article.ipynb`, lalu dibaca dari "
+        "`fact_article_sentiment`. Modelnya dilatih di media sosial (SmSA), "
+        "bukan berita, sehingga teks formal lebih sering dibaca netral."
+    )
+
+    NADA = {"positive": "#2f855a", "neutral": "#8a8a8a", "negative": "#c53030"}
+    NAMA_NADA = {"positive": "positif", "neutral": "netral", "negative": "negatif"}
+
+    try:
+        sent = load("""
+            SELECT article_title, article_url, published_date, category,
+                   is_government, label, p_positive, p_neutral, p_negative,
+                   confidence, n_chunks
+            FROM fact_article_sentiment
+            ORDER BY published_date DESC NULLS LAST, article_title
+        """)
+    except Exception:  # noqa: BLE001 - tabel terisi setelah notebook dijalankan
+        sent = pd.DataFrame()
+
+    if sent.empty:
+        st.info(
+            "Belum ada hasil sentimen. Jalankan "
+            "`notebooks/sentiment_per_article.ipynb` dari `~/venv`; tabel "
+            "`fact_article_sentiment` akan terisi sendiri."
+        )
+    else:
+        for kolom in ["p_positive", "p_neutral", "p_negative", "confidence"]:
+            sent[kolom] = sent[kolom].astype(float)
+        sent["bulan"] = (
+            pd.to_datetime(sent["published_date"]).dt.to_period("M").astype(str)
+        )
+
+        kiri, kanan = st.columns([2, 3])
+
+        with kiri:
+            hitung = (
+                sent.groupby("label")
+                .size()
+                .reindex(list(NADA), fill_value=0)
+                .rename("artikel")
+                .reset_index()
+            )
+            hitung["nama"] = hitung["label"].map(NAMA_NADA)
+            hitung["porsi"] = hitung["artikel"] / max(hitung["artikel"].sum(), 1)
+            fig = px.bar(
+                hitung,
+                x="artikel",
+                y="nama",
+                orientation="h",
+                color="label",
+                color_discrete_map=NADA,
+                text=hitung["porsi"].map(lambda p: f"{p:.0%}"),
+                labels={"artikel": "Artikel", "nama": "", "label": "Nada"},
+                height=230,
+            )
+            fig.update_traces(textposition="outside")
+            fig.update_layout(
+                margin=dict(l=0, r=10, t=10, b=0),
+                showlegend=False,
+                xaxis_range=[0, hitung["artikel"].max() * 1.25],
+            )
+            st.plotly_chart(fig, width="stretch")
+
+        with kanan:
+            tren = sent.groupby(["bulan", "label"]).size().rename("artikel").reset_index()
+            fig = px.histogram(
+                tren,
+                x="bulan",
+                y="artikel",
+                color="label",
+                color_discrete_map=NADA,
+                barnorm="percent",
+                labels={"bulan": "", "artikel": "Porsi", "label": "Nada"},
+                height=230,
+            )
+            fig.update_layout(
+                margin=dict(l=0, r=10, t=10, b=0),
+                legend_title_text="",
+                yaxis_ticksuffix="%",
+                yaxis_range=[0, 100],
+            )
+            st.plotly_chart(fig, width="stretch")
+            st.caption(
+                "Porsi per bulan terbit. Bulan dengan sedikit artikel wajar "
+                "bergerak liar; April dan Mei hanya sedikit."
+            )
+
+        f1, f2, f3 = st.columns([2, 2, 3])
+        pilih_nada = f1.multiselect(
+            "Nada", list(NADA), format_func=NAMA_NADA.get, default=[]
+        )
+        kanal = sorted(sent["category"].dropna().unique())
+        pilih_kanal = f2.multiselect("Kanal", kanal, default=[])
+        cari = f3.text_input("Cari judul", "")
+
+        lihat = sent
+        if pilih_nada:
+            lihat = lihat[lihat["label"].isin(pilih_nada)]
+        if pilih_kanal:
+            lihat = lihat[lihat["category"].isin(pilih_kanal)]
+        if cari:
+            lihat = lihat[
+                lihat["article_title"].str.contains(cari, case=False, na=False)
+            ]
+        if st.toggle("Hanya artikel bertanda pemerintahan", value=False):
+            lihat = lihat[lihat["is_government"].fillna(False)]
+
+        lihat = lihat.assign(
+            tanggal=pd.to_datetime(lihat["published_date"]).dt.date,
+            nada=lihat["label"].map(NAMA_NADA),
+        )
+
+        st.caption(f"{len(lihat):,} artikel")
+        st.dataframe(
+            lihat[
+                [
+                    "tanggal",
+                    "nada",
+                    "article_title",
+                    "category",
+                    "is_government",
+                    "p_positive",
+                    "p_neutral",
+                    "p_negative",
+                    "confidence",
+                    "n_chunks",
+                ]
+            ].rename(
+                columns={
+                    "tanggal": "Tanggal",
+                    "nada": "Nada",
+                    "article_title": "Artikel",
+                    "category": "Kanal",
+                    "is_government": "Pemerintahan",
+                    "p_positive": "p positif",
+                    "p_neutral": "p netral",
+                    "p_negative": "p negatif",
+                    "confidence": "Keyakinan",
+                    "n_chunks": "Jendela",
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+            height=360,
+            column_config={
+                "Artikel": st.column_config.TextColumn(width="large"),
+                "p positif": st.column_config.NumberColumn(format="%.3f"),
+                "p netral": st.column_config.NumberColumn(format="%.3f"),
+                "p negatif": st.column_config.NumberColumn(format="%.3f"),
+                "Keyakinan": st.column_config.NumberColumn(format="%.3f"),
+                "Jendela": st.column_config.NumberColumn(
+                    help="Potongan 510 token yang dirata-rata. >1 berarti artikel panjang."
+                ),
+            },
+        )
+
+        st.download_button(
+            "Unduh CSV hasil filter",
+            lihat[
+                [
+                    "tanggal",
+                    "nada",
+                    "article_title",
+                    "article_url",
+                    "category",
+                    "is_government",
+                    "p_positive",
+                    "p_neutral",
+                    "p_negative",
+                    "confidence",
+                    "n_chunks",
+                ]
+            ].to_csv(index=False).encode("utf-8"),
+            file_name="sentimen_tvone.csv",
+            mime="text/csv",
+        )
+
+        with st.expander("Contoh paling ekstrem per nada"):
+            pilih = st.selectbox(
+                "Nada", list(NADA), format_func=NAMA_NADA.get, index=2
+            )
+            kolom = f"p_{pilih}"
+            ekstrem = (
+                lihat[lihat["label"] == pilih]
+                .sort_values(kolom, ascending=False)
+                .head(5)
+            )
+            if ekstrem.empty:
+                st.info("Tidak ada artikel untuk nada ini di hasil filter.")
+            else:
+                st.dataframe(
+                    ekstrem[["article_title", "published_date", kolom]].rename(
+                        columns={
+                            "article_title": "Artikel",
+                            "published_date": "Tanggal",
+                            kolom: "Probabilitas",
+                        }
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                    column_config={
+                        "Artikel": st.column_config.TextColumn(width="large"),
+                        "Probabilitas": st.column_config.NumberColumn(format="%.3f"),
+                    },
+                )
+                st.caption(
+                    "Tanpa label emas tidak ada angka akurasi; tabel ini yang "
+                    "menggantikannya — baca sendiri apakah nadanya masuk akal."
+                )
+
+    st.divider()
     with st.expander("Volume pemberitaan harian"):
         daily = load("""
             SELECT published_date, article_count, government_count, quote_count
