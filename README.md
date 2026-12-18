@@ -384,7 +384,7 @@ Menjalankan analisis sentimen (butuh `~/venv`, bukan image Docker):
 ```bash
 ~/venv/bin/jupyter lab
 # notebooks/sentiment_per_article.ipynb -> Run All
-# hasilnya masuk gold.fact_article_sentiment (1.527 baris, ~80 detik di GPU)
+# hasilnya masuk gold.fact_article_sentiment (2.036 baris, ~100 detik di GPU)
 ```
 
 Menghitung ulang topik saja, tanpa crawl:
@@ -452,21 +452,21 @@ sulit memisahkan isu yang bertumpuk dalam satu artikel. Tapi tidak ada lagi
 topik keranjang sampah: yang terbesar 18,7%, bukan 45% seperti sebelum ada
 batas keseimbangan.
 
-### Sentimen (11 Desember 2026)
+### Sentimen (18 Desember 2026)
 
-Setelah korpus bertambah ke **1.527 artikel** (30 April – 10 Desember),
+Setelah korpus bertambah ke **2.036 artikel** (30 April – 17 Desember),
 sentimen dihitung untuk seluruh isi silver, bukan hanya yang lolos filter
 pemerintahan:
 
 | Nada | Artikel | Porsi | Rata-rata confidence |
 |---|---|---|---|
-| netral | 995 | 65,2% | 0,871 |
-| positif | 339 | 22,2% | 0,836 |
-| negatif | 193 | 12,6% | 0,743 |
+| netral | 1.357 | 66,7% | 0,873 |
+| positif | 454 | 22,3% | 0,828 |
+| negatif | 225 | 11,1% | 0,746 |
 
 Artikel yang flag pemerintahaannya menyala (`is_government`, skor kata kunci
-≥ 2 — 1.015 artikel) sedikit lebih netral daripada sisanya (68,5% vs 58,6%)
-dan lebih sedikit negatif (10,8% vs 16,2%). Selisihnya kecil. Yang bisa
+≥ 2 — 1.360 artikel) sedikit lebih netral daripada sisanya (70,7% vs 58,6%)
+dan lebih sedikit negatif (9,3% vs 14,5%). Selisihnya kecil. Yang bisa
 dikatakan hanya bahwa nada teksnya berbeda tipis, bukan bahwa pemberitaannya
 berpihak — flag itu sendiri hanya hitungan kata kunci lembaga, bukan penilaian
 editorial.

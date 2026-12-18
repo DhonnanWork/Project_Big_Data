@@ -6,9 +6,9 @@ user.
 
 | File | Database | Container | Contents |
 |---|---|---|---|
-| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (1527), `crawl_run` (22) |
-| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (1527), `entities` (5765), `quotes` (3181) |
-| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 12 tabel: 951 aktor, 2256 kutipan, 1527 sentimen artikel, ranking, network, topics, daily volume |
+| `bronze.sql.gz` | `bronze` | `tvone-bronze` (:5001) | `articles_raw` (2036), `crawl_run` (29) |
+| `silver.sql.gz` | `silver` | `tvone-silver` (:5002) | `articles` (2036), `entities` (7719), `quotes` (4102) |
+| `gold.sql.gz` | `gold` | `tvone-gold` (:5003) | 12 tabel: 1168 aktor, 2926 kutipan, 2036 sentimen artikel, ranking, network, topics, daily volume |
 | `airflow_metadata.sql.gz` | `airflow` | `project-postgres-1` | Airflow metadata: DAG versions and run history |
 
 `fact_article_sentiment` di gold diisi oleh `notebooks/sentiment_per_article.ipynb`
